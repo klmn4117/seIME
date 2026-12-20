@@ -1,4 +1,4 @@
-# seIME｜日英混在入力
+# seIME (シーム)｜日英混在入力
 
 seIMEは、[Meltype v1.8.0](https://github.com/meltype/Meltype/releases/tag/v1.8.0) をベースにした日英混在入力向けのIMEです。
 かな漢字変換エンジンには [Mozc](https://github.com/google/mozc) を使用しています。
