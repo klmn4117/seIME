@@ -1,0 +1,8 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Library</OutputType><TargetFramework>net11.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings><Nullable>enable</Nullable>
+    <AssemblyName>OriginalIMENative</AssemblyName>
+  </PropertyGroup>
+  <ItemGroup><ProjectReference Include="../../../src/Meltype.Core/Meltype.Core.csproj" /></ItemGroup>
+</Project>

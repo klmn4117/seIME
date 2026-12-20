@@ -1,0 +1,9 @@
+.DS_Store
+/.build/
+/native/mozc/bin/
+**/bin/
+**/obj/
+**/node_modules/
+**/corrections.json
+**/symbol-widths.json
+**/space-model.json

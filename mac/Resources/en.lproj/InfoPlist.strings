@@ -1,0 +1,5 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later */
+"CFBundleName" = "seIME";
+"CFBundleDisplayName" = "seIME";
+"io.github.klmn4117.inputmethod.seIME" = "seIME";
+"io.github.klmn4117.inputmethod.seIME.Japanese" = "seIME";

@@ -1,0 +1,14 @@
+# seIME technical seed pilot. New reading annotations; vocabulary terms only.
+# Sources: Google Machine Learning Glossary (CC BY 4.0 unless otherwise noted) and
+# Shingo Tsuji / Taro Yabuki's public fromzero repository (Apache-2.0).
+# Details: docs/SEIME_SEED_VOCABULARY.md
+こうばいくりっぴんぐ	勾配クリッピング
+こうばいばくはつ	勾配爆発
+こうばいしょうしつ	勾配消失
+そふとまっくす	softmax
+とらんすふぉーまー	Transformer
+とっぷけー	top-k
+すぱーしてぃ	スパース性
+えすじーでぃー	SGD
+あーるえぬえぬ	RNN
+たちぶんるい	多値分類

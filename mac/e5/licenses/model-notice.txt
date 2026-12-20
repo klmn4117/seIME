@@ -1,0 +1,8 @@
+Model: intfloat/multilingual-e5-small
+Pinned publisher revision: 614241f622f53c4eeff9890bdc4f31cfecc418b3
+ONNX exporter attribution and model authors: See upstream repository and original model card in assets/README.md.
+Title: Multilingual E5 Text Embeddings: A Technical Report.
+Authors: Liang Wang, Nan Yang, Xiaolong Huang, Linjun Yang, Rangan Majumder, Furu Wei.
+The publisher declares license: mit in the model card metadata. The pinned repository does not expose a separate LICENSE file at its root; retain the original model card and reference below. The generic MIT license text is at https://opensource.org/license/mit.
+https://huggingface.co/intfloat/multilingual-e5-small/tree/614241f622f53c4eeff9890bdc4f31cfecc418b3
+https://arxiv.org/abs/2402.05672
