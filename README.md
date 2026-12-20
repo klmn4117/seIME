@@ -10,9 +10,9 @@ x64版のWindowsが対象です。64ビットのWindows PowerShellを使いま�
 
 ## ZIPからインストール（おすすめ）
 
-1. [Windows版のリリース](https://github.com/klmn4117/seIME/releases/tag/v1.0.0-windows)から、ビルド済みの `seIME-1.0.0-windows-x64.zip` をダウンロードします。「Source code (zip)」はソースコードです。
-2. リリースに掲載されたSHA-256と照合し、使い続けるフォルダーに解凍します。解凍先はインストール後も残してください。
-3. 解凍したフォルダーを64ビットのWindows PowerShellで開き、`.\Install-seIME.ps1` を実行します。登録にはWindowsの承認が必要です。Visual C++ランタイムが未導入の場合はMicrosoftから取得します。
+1. [実行用ZIP（seIME-1.0.0-windows-x64.zip）をダウンロード](https://github.com/klmn4117/seIME/releases/download/v1.0.0-windows/seIME-1.0.0-windows-x64.zip)します。インストールに必要なダウンロードはこの1つだけです。
+2. [リリース本文](https://github.com/klmn4117/seIME/releases/tag/v1.0.0-windows)のSHA-256と照合してから解凍します。解凍先はインストール後も残してください。
+3. 解凍先の `seIME-windows-x64` フォルダーを64ビットのWindows PowerShellで開き、`.\Install-seIME.ps1` を実行します。登録にはWindowsの承認が必要です。Visual C++ランタイムが未導入の場合はMicrosoftから取得します。
 4. `Start-seIME.cmd` を実行し、Windowsの入力ソース設定で seIME を選びます。
 
 ダウンロード元とSHA-256を確認したZIPでもスクリプトが実行できない場合は、[PowerShellの実行ポリシー](https://learn.microsoft.com/ja-jp/powershell/module/microsoft.powershell.core/about/about_execution_policies)を確認してください。端末全体の設定変更は不要です。
@@ -44,6 +44,10 @@ cd seIME
 ```
 
 登録を解除しても、端末内の学習データは削除されません。
+
+## ソースコード
+
+v1.0.0の実行用ZIPに対応するソースとビルド手順は [v1.0.0-windows タグ](https://github.com/klmn4117/seIME/tree/v1.0.0-windows)にあります。リリースに GitHub が表示する `Source code (zip)` と `Source code (tar.gz)` は同じソースの別形式で、インストールには不要です。
 
 ## ライセンス
 
