@@ -1,0 +1,11 @@
+/build/
+/native/tip/bin-originalime/
+/native/tip/obj-originalime/
+/native/mozc/bin/
+**/bin/
+**/obj/
+**/node_modules/
+*.user
+*.pfx
+*.p12
+*.log
