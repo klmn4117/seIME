@@ -44,7 +44,7 @@ public static class TrialExports
                 GCHandle.FromIntPtr(handle).Target is not ImeHost host || ImeHost.Parse(json) is not { } request ||
                 request.ImeOpen != true || request.Field is not { } field ||
                 field.Before is not null || field.After is not null || field.Selection is not null ||
-                field.Traits?.Count > 0 ||
+                field.Traits?.Any(trait => trait != ImeTrait.Private) == true ||
                 request is not (ImeEvent.KeyPressed or ImeEvent.CommitRequested or ImeEvent.CandidateClicked or ImeEvent.CandidateHighlighted))
                 return IntPtr.Zero;
             return Marshal.StringToCoTaskMemUTF8(host.Handle(request).ToJson());

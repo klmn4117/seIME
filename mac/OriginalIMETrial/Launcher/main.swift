@@ -109,10 +109,22 @@ final class OriginalImeInputController: IMKInputController {
     }, highlight: { index in active?.candidate("CandidateHighlighted", index) })
     private var host: UnsafeMutableRawPointer?
     private var field: AXUIElement?
+    private var privateRoute = false
     private var marked = false
+    private var markedLength = 0
+    private var recheckMark = false
+    private struct PendingOutput {
+        let output: ImeOutput
+        let client: IMKTextInput
+        let field: AXUIElement
+        let privateRoute: Bool
+        let fence: OriginalImeInputGate.DeferredComposition
+    }
+    private var pendingOutput: PendingOutput?
     private let instance = UUID().uuidString
 
     private static weak var observingController: OriginalImeInputController?
+    private static weak var activatingController: OriginalImeInputController?
     private var focusTimer: Timer?
     private var inputSourceObserver: NSObjectProtocol?
     private var observer: AXObserver?
@@ -126,7 +138,7 @@ final class OriginalImeInputController: IMKInputController {
     private var pendingFocus = false
     private var liveHost: (pid: pid_t, identity: ObjectIdentifier)?
     private var pendingActivation: DispatchWorkItem?
-    private var snapshot: (field: AXUIElement, at: TimeInterval, ticket: UInt64)?
+    private var snapshot: (field: AXUIElement, at: TimeInterval, ticket: UInt64, container: Bool)?
     private static let focusQueue = DispatchQueue(label: inputID + ".focus", qos: .userInitiated)
 
     #if ORIGINALIME_QA
@@ -143,32 +155,42 @@ final class OriginalImeInputController: IMKInputController {
         super.activateServer(sender)
         Self.observingController?.stopObserving()
         pendingActivation?.cancel()
+        Self.activatingController?.pendingActivation?.cancel()
+        Self.activatingController = nil
         guard let client = (sender as? IMKTextInput) ?? self.client(),
               let owner = client.bundleIdentifier() else { return }
         let identity = ObjectIdentifier(client as AnyObject)
-        // LaunchServices can still report the previous foreground app during activation.
-        // Recheck after the callback; never authorize a different owner or client.
-        activateWhenFront(owner: owner, identity: identity, remaining: 4)
+        // Start field verification during activation when LaunchServices is
+        // already current. Only the stale-foreground case needs a timer.
+        Self.activatingController = self
+        activateWhenFront(owner: owner, identity: identity, retry: 0)
     }
 
-    private func activateWhenFront(owner: String, identity: ObjectIdentifier, remaining: Int) {
-        guard remaining > 0 else { return }
-        let work = DispatchWorkItem { [weak self] in
-            guard let self else { return }
-            guard let front = NSWorkspace.shared.frontmostApplication, front.bundleIdentifier == owner,
-                  selectedID() == japanID, AXIsProcessTrusted() else {
-                self.activateWhenFront(owner: owner, identity: identity, remaining: remaining - 1)
-                return
-            }
-            self.liveHost = (front.processIdentifier, identity)
+    private func activateWhenFront(owner: String, identity: ObjectIdentifier, retry: Int) {
+        guard Self.activatingController === self else { return }
+        if let front = NSWorkspace.shared.frontmostApplication, front.bundleIdentifier == owner,
+           selectedID() == japanID, AXIsProcessTrusted() {
+            Self.activatingController = nil
+            pendingActivation = nil
             if Self.observingController !== self { Self.observingController?.stopObserving() }
+            liveHost = (front.processIdentifier, identity)
             Self.observingController = self
-            self.pid = front.processIdentifier
-            self.activeClient = identity
-            self.startObserving()
+            pid = front.processIdentifier
+            activeClient = identity
+            startObserving()
+            return
+        }
+        // Do not use the previous app's proof or inspect keys while waiting.
+        guard let delay = OriginalImeInputGate.activationRetryDelay(retry) else {
+            Self.activatingController = nil
+            pendingActivation = nil
+            return
+        }
+        let work = DispatchWorkItem { [weak self] in
+            self?.activateWhenFront(owner: owner, identity: identity, retry: retry + 1)
         }
         pendingActivation = work
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.025, execute: work)
+        DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: work)
     }
 
     private func startObserving() {
@@ -261,6 +283,7 @@ final class OriginalImeInputController: IMKInputController {
     }
 
     private func stopObserving() {
+        if Self.activatingController === self { Self.activatingController = nil }
         pendingActivation?.cancel()
         pendingActivation = nil
         pendingFocus = false
@@ -304,9 +327,23 @@ final class OriginalImeInputController: IMKInputController {
                 }
                 guard self.pid == expectedPID, self.refreshFence(),
                       self.fence.permits(ticket: expectedGeneration, eligibleNow: true) else { return }
-                self.qa(candidate != nil ? "field verified" : "field unavailable")
-                if candidate == nil, self.snapshot != nil { self.reset() }
-                self.snapshot = candidate.map { ($0, now, expectedGeneration) }
+                switch candidate {
+                case .verified(let target, let container):
+                    self.qa("field verified")
+                    if let field = self.field, !CFEqual(field, target) || self.privateRoute != container { self.reset() }
+                    self.snapshot = (target, now, expectedGeneration, container)
+                    self.resumePendingOutput()
+                case .unavailable:
+                    self.qa("field unavailable")
+                    self.snapshot = nil
+                    if let pending = self.pendingOutput,
+                       ProcessInfo.processInfo.systemUptime > pending.fence.expiresAt {
+                        self.reset()
+                    }
+                case .blocked:
+                    self.snapshot = nil
+                    self.reset()
+                }
             }
         }
     }
@@ -332,52 +369,105 @@ final class OriginalImeInputController: IMKInputController {
                       selected: selectedID() == japanID,
                       sameHost: NSWorkspace.shared.frontmostApplication?.processIdentifier == pid,
                       trusted: AXIsProcessTrusted(), secure: IsSecureEventInputEnabled()) else { return nil }
+            if snapshot.container {
+                // Route and AX evidence are checked before asking the OS text
+                // client about its selection. Never obtain the selected text.
+                let range = client.selectedRange()
+                guard OriginalImeInputGate.acceptsRoutedTextRange(
+                    selectionValid: range.location != NSNotFound && range.length != NSNotFound,
+                    unicode: client.supportsUnicode(), routeStillMatches: osRouteIsCurrent(client),
+                    currentTicket: fence.permits(ticket: snapshot.ticket, eligibleNow: true)) else { return nil }
+            }
             return snapshot.field
         }
         return nil
     }
 
-    private static func readOrdinaryField(owner pid: pid_t) -> AXUIElement? {
+    private enum FieldProbe {
+        case verified(AXUIElement, container: Bool), unavailable, blocked
+    }
+
+    private static func readOrdinaryField(owner pid: pid_t) -> FieldProbe {
         let source = AXUIElementCreateApplication(pid)
         AXUIElementSetMessagingTimeout(source, 0.025)
         var element: CFTypeRef?
-        guard AXUIElementCopyAttributeValue(source, kAXFocusedUIElementAttribute as CFString, &element) == .success,
-              let element, CFGetTypeID(element) == AXUIElementGetTypeID() else { return nil }
+        let focused = AXUIElementCopyAttributeValue(source, kAXFocusedUIElementAttribute as CFString, &element)
+        guard focused == .success else { return focused == .cannotComplete || focused == .failure ? .unavailable : .blocked }
+        guard let element, CFGetTypeID(element) == AXUIElementGetTypeID() else { return .blocked }
         let input = element as! AXUIElement
         var owner: pid_t = 0
-        guard AXUIElementGetPid(input, &owner) == .success, owner == pid else { return nil }
+        guard AXUIElementGetPid(input, &owner) == .success, owner == pid else { return .blocked }
         AXUIElementSetMessagingTimeout(input, 0.025)
         var role: CFTypeRef?, subrole: CFTypeRef?
-        guard AXUIElementCopyAttributeValue(input, kAXRoleAttribute as CFString, &role) == .success else { return nil }
+        let roleStatus = AXUIElementCopyAttributeValue(input, kAXRoleAttribute as CFString, &role)
+        guard roleStatus == .success else { return roleStatus == .cannotComplete || roleStatus == .failure ? .unavailable : .blocked }
         let status = AXUIElementCopyAttributeValue(input, kAXSubroleAttribute as CFString, &subrole)
+        // An ordinary scroll container is not itself a password, text field,
+        // or write permission. This narrow fallback delegates the presence
+        // of an active text destination to the currently routed IMK client.
+        let container = role as? String == kAXScrollAreaRole &&
+            (status == .noValue || status == .attributeUnsupported)
+        if container {
+            // Do not override a more specific focused child or an AX failure.
+            var child: CFTypeRef?
+            let childStatus = AXUIElementCopyAttributeValue(input, kAXFocusedUIElementAttribute as CFString, &child)
+            guard childStatus == .attributeUnsupported || childStatus == .noValue ||
+                  (childStatus == .success && child.map { CFEqual(input, $0) } == true) else { return .blocked }
+            var current: CFTypeRef?
+            guard AXUIElementCopyAttributeValue(source, kAXFocusedUIElementAttribute as CFString, &current) == .success,
+                  current.map({ CFGetTypeID($0) == AXUIElementGetTypeID() && CFEqual(input, $0) }) == true,
+                  !IsSecureEventInputEnabled() else { return .blocked }
+            return .verified(input, container: true)
+        }
         let evidence: OriginalImeInputGate.SubroleEvidence
         if status == .success {
             if subrole as? String == kAXSecureTextFieldSubrole { evidence = .secure }
             else if subrole as? String == "AXStandardTextArea" || subrole as? String == "AXStandardTextField" { evidence = .standard }
             else { evidence = .other }
         } else if status == .noValue || status == .attributeUnsupported {
-            // An omitted optional subrole is normal for text controls. A
-            // transport or accessibility error is not equivalent to unsupported.
+            // An omitted optional subrole is normal for text controls.
             evidence = .standard
+        } else if status == .cannotComplete || status == .failure {
+            return .unavailable
         } else { evidence = .unavailable }
         let classification = OriginalImeInputGate.classifyAX(role: role as? String, subrole: evidence)
         guard classification == .verifiedText else {
             Self.webTrace(classification == .protected ? "protected" : "unknown-role")
-            return nil
+            return .blocked
         }
-        var editable = DarwinBoolean(false)
-        guard AXUIElementIsAttributeSettable(input, kAXValueAttribute as CFString, &editable) == .success,
-              editable.boolValue else { Self.webTrace("not-proven-editable"); return nil }
+        let valuePermission = writePermission(input, kAXValueAttribute as CFString)
+        // Only ask about replacing selected *text*, not about setting its range.
+        // No values are read, written, or inferred from the presence of a caret.
+        let selectionPermission = valuePermission == .notWritable
+            ? writePermission(input, kAXSelectedTextAttribute as CFString) : .unverified
+        let editPermission = OriginalImeInputGate.textEditPermission(value: valuePermission,
+                                                                   selectedText: selectionPermission)
+        if editPermission == .unavailable { return .unavailable }
+        guard editPermission == .writable else {
+            Self.webTrace("not-proven-editable")
+            return .blocked
+        }
         // Verify the very same focused object after reading its metadata.
-        // Do not use app name, signature or window topology as eligibility.
         var current: CFTypeRef?
-        let stillFocused =
-            AXUIElementCopyAttributeValue(source, kAXFocusedUIElementAttribute as CFString, &current) == .success &&
+        let check = AXUIElementCopyAttributeValue(source, kAXFocusedUIElementAttribute as CFString, &current)
+        if check == .cannotComplete || check == .failure { return .unavailable }
+        let stillFocused = check == .success &&
             current.map { CFGetTypeID($0) == AXUIElementGetTypeID() && CFEqual(input, $0) } == true
-        guard OriginalImeInputGate.acceptsFocusedEditingField(classification, editable: editable.boolValue,
+        guard OriginalImeInputGate.acceptsFocusedEditingField(classification, editable: editPermission == .writable,
             fieldOwnerMatches: owner == pid, focusStillMatches: stillFocused,
-            secureInput: IsSecureEventInputEnabled() ? .active : .inactive) else { return nil }
-        return input
+            secureInput: IsSecureEventInputEnabled() ? .active : .inactive) else { return .blocked }
+        return .verified(input, container: false)
+    }
+
+    private static func writePermission(_ field: AXUIElement, _ attribute: CFString)
+        -> OriginalImeInputGate.EditPermission {
+        var writable = DarwinBoolean(false)
+        switch AXUIElementIsAttributeSettable(field, attribute, &writable) {
+        case .success: return writable.boolValue ? .writable : .notWritable
+        case .attributeUnsupported, .noValue: return .notWritable
+        case .cannotComplete, .failure: return .unavailable
+        default: return .unverified
+        }
     }
 
     private static func webTrace(_ reason: String) {
@@ -390,14 +480,25 @@ final class OriginalImeInputController: IMKInputController {
     override func recognizedEvents(_ sender: Any!) -> Int { Int(NSEvent.EventTypeMask.keyDown.rawValue) }
     override func handle(_ event: NSEvent!, client sender: Any!) -> Bool {
         // Do not inspect key contents before both the OS route and the field are verified.
-        guard !IsSecureEventInputEnabled(), selectedID() == japanID,
-              let event, event.type == .keyDown, let client = sender as? IMKTextInput,
-              let target = safeField(client) else { reset(); return false }
+        guard let event, event.type == .keyDown, let client = sender as? IMKTextInput,
+              osRouteIsCurrent(client), refreshFence() else { reset(); return false }
+        guard let target = safeField(client) else {
+            // No input is read or sent while proof is missing. If a key is passed
+            // to the app, do not apply a delayed edit on top of that key.
+            if pendingOutput != nil { reset() }
+            recheckMark = marked
+            probeFocus()
+            return false
+        }
+        resumePendingOutput()
+        if pendingOutput != nil { reset() }
+        validateMarkedRange(client)
         let mods = event.modifierFlags
         guard !mods.contains(.command), !mods.contains(.option),
               Int(event.keyCode) != kVK_JIS_Eisu, Int(event.keyCode) != kVK_JIS_Kana else { return false }
         if let field, !CFEqual(field, target) { reset() }
         field = target
+        privateRoute = snapshot?.container == true
         Self.active = self
         if host == nil { host = TrialCore.shared.create() }
         // Match Meltype's key payload, after the OriginalIME field and OS route checks.
@@ -417,14 +518,76 @@ final class OriginalImeInputController: IMKInputController {
     }
 
     private func send(_ kind: String, _ additional: [String: Any], to client: IMKTextInput, target: AXUIElement) -> Bool {
-        guard osRouteIsCurrent(client) else { reset(); return false }
+        guard let admitted = safeField(client), CFEqual(target, admitted) else { return false }
+        let ticket = fence.generation
+        let noLearning = privateRoute
+        guard (snapshot?.container == true) == noLearning else { return false }
+        var context: [String: Any] = ["composing": marked]
+        if noLearning { context["traits"] = ["Private"] }
         var event: [String: Any] = ["type": kind, "version": 1, "instance": instance,
-                                    "imeOpen": true, "field": ["composing": marked]]
+                                    "imeOpen": true, "field": context]
         event.merge(additional) { a, _ in a }
-        guard let output = TrialCore.shared.send(host, event), let current = safeField(client), CFEqual(target, current)
-        else { reset(); return false }
+        guard let output = TrialCore.shared.send(host, event) else { reset(); return false }
         let invalid = output.result.commits.contains { $0.removeBefore != nil || ($0.moveCaretBack ?? 0) != 0 }
         guard !invalid else { reset(); return false }
+        guard osRouteIsCurrent(client), refreshFence(), fence.permits(ticket: ticket, eligibleNow: true)
+        else { reset(); return output.result.consumed }
+        if let current = safeField(client) {
+            guard CFEqual(target, current), (snapshot?.container == true) == noLearning else {
+                reset(); return output.result.consumed
+            }
+            return apply(output, to: client)
+        }
+        // This key was admitted in an ordinary field. Keep its result, not the
+        // keystroke, until a fresh probe proves the same route. Never feed it back
+        // to the host as an unhandled key after the core has consumed it.
+        if marked && output.result.consumed && kind != "CommitRequested" {
+            pendingOutput = PendingOutput(output: output, client: client, field: target, privateRoute: noLearning,
+                fence: .init(ticket: ticket, now: ProcessInfo.processInfo.systemUptime))
+        } else if output.result.consumed {
+            reset()
+        } else {
+            recheckMark = marked
+        }
+        probeFocus()
+        return output.result.consumed
+    }
+
+    private func validateMarkedRange(_ client: IMKTextInput) {
+        guard recheckMark else { return }
+        recheckMark = false
+        let range = client.markedRange()
+        if marked && (range.location == NSNotFound || range.length != markedLength) { reset() }
+    }
+
+    private func resumePendingOutput() {
+        guard let pending = pendingOutput else { return }
+        let route = osRouteIsCurrent(pending.client) && refreshFence()
+        let current = route ? safeField(pending.client) : nil
+        switch pending.fence.decision(now: ProcessInfo.processInfo.systemUptime,
+                                     routeMatches: route, generation: fence.generation,
+                                     fieldMatches: current.map {
+                                         CFEqual(pending.field, $0) && (snapshot?.container == true) == pending.privateRoute
+                                     }) {
+        case .wait:
+            return
+        case .discard:
+            reset()
+        case .apply:
+            // Validate the old marked range before touching the client. No
+            // surrounding text is ever fetched and no key is replayed.
+            let range = pending.client.markedRange()
+            guard marked, range.location != NSNotFound, range.length == markedLength,
+                  let verified = safeField(pending.client), CFEqual(verified, pending.field) else {
+                reset()
+                return
+            }
+            pendingOutput = nil
+            _ = apply(pending.output, to: pending.client)
+        }
+    }
+
+    private func apply(_ output: ImeOutput, to client: IMKTextInput) -> Bool {
         let nowhere = NSRange(location: NSNotFound, length: 0)
         for edit in output.result.commits {
             client.insertText(NSAttributedString(string: edit.text), replacementRange: nowhere)
@@ -436,6 +599,7 @@ final class OriginalImeInputController: IMKInputController {
             client.setMarkedText(text, selectionRange: NSRange(location: max(0, text.length - view.caretBack), length: 0),
                                  replacementRange: nowhere)
             marked = true
+            markedLength = text.length
             // Show only the current preedit's raw keystrokes, never document text.
             let guide = view.typedKeys ?? ""
             if !guide.isEmpty || view.candidates != nil {
@@ -453,17 +617,23 @@ final class OriginalImeInputController: IMKInputController {
         } else {
             if marked { client.setMarkedText(NSAttributedString(string: ""), selectionRange: NSRange(location: 0, length: 0), replacementRange: nowhere) }
             marked = false
+            markedLength = 0
             Self.panel.hide()
         }
         return output.result.consumed
     }
     private func candidate(_ kind: String, _ index: Int) {
-        guard let client = client(), let target = safeField(client), let field, CFEqual(target, field) else { reset(); return }
+        guard pendingOutput == nil, let client = client(), let target = safeField(client),
+              let field, CFEqual(target, field) else { return }
+        validateMarkedRange(client)
+        guard marked else { return }
         _ = send(kind, ["index": index], to: client, target: target)
     }
     override func commitComposition(_ sender: Any!) {
-        guard marked, let client = (sender as? IMKTextInput) ?? self.client(),
+        guard pendingOutput == nil, marked, let client = (sender as? IMKTextInput) ?? self.client(),
               let target = safeField(client), let field, CFEqual(target, field) else { reset(); return }
+        validateMarkedRange(client)
+        guard marked else { return }
         _ = send("CommitRequested", [:], to: client, target: target)
     }
     override func deactivateServer(_ sender: Any!) {
@@ -474,7 +644,8 @@ final class OriginalImeInputController: IMKInputController {
     private func reset() {
         if Self.active === self { Self.panel.hide(); Self.active = nil }
         TrialCore.shared.destroy(host)
-        host = nil; marked = false; field = nil
+        host = nil; marked = false; markedLength = 0; field = nil
+        pendingOutput = nil; recheckMark = false; privateRoute = false
     }
     deinit {
         if let inputSourceObserver { DistributedNotificationCenter.default().removeObserver(inputSourceObserver) }

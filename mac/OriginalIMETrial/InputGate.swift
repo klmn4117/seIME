@@ -18,6 +18,22 @@ enum OriginalImeInputGate {
         return .verifiedText
     }
 
+    static func acceptsRoutedTextRange(selectionValid: Bool, unicode: Bool,
+                                       routeStillMatches: Bool, currentTicket: Bool) -> Bool {
+        selectionValid && unicode && routeStillMatches && currentTicket
+    }
+
+    enum EditPermission: CaseIterable { case writable, notWritable, unavailable, unverified }
+
+    // The ability to select text is not permission to replace it. Only an explicit
+    // positive setter capability on the already classified text field is evidence.
+    static func textEditPermission(value: EditPermission, selectedText: EditPermission) -> EditPermission {
+        switch value {
+        case .writable, .unavailable, .unverified: return value
+        case .notWritable: return selectedText
+        }
+    }
+
     // Current field evidence from macOS, independent of app and window shape.
     static func acceptsFocusedEditingField(_ field: Field, editable: Bool, fieldOwnerMatches: Bool,
                                            focusStillMatches: Bool, secureInput: SecureInput) -> Bool {
@@ -82,6 +98,32 @@ enum OriginalImeInputGate {
         guard kind == .transient else { return nil }
         let delays: [Double] = [0.08, 0.16, 0.32, 0.64, 1.0]
         return delays[min(max(consecutiveFailures - 1, 0), delays.count - 1)]
+    }
+
+    // Freshness can expire while conversion blocks the event callback. Recovery
+    // requires new positive proof for the same field and the same focus generation.
+    struct DeferredComposition {
+        enum Decision { case wait, apply, discard }
+        let ticket: UInt64
+        let expiresAt: Double
+
+        init(ticket: UInt64, now: Double) {
+            self.ticket = ticket
+            expiresAt = now + 1.0
+        }
+
+        func decision(now: Double, routeMatches: Bool, generation: UInt64,
+                      fieldMatches: Bool?) -> Decision {
+            guard routeMatches, generation == ticket, now <= expiresAt else { return .discard }
+            guard let fieldMatches else { return .wait }
+            return fieldMatches ? .apply : .discard
+        }
+    }
+
+    // Try immediately, then retry quickly while the OS foreground state settles.
+    static func activationRetryDelay(_ retry: Int) -> Double? {
+        let delays = [0.008, 0.012, 0.020, 0.025, 0.035]
+        return delays.indices.contains(retry) ? delays[retry] : nil
     }
 
     struct FocusFence {
