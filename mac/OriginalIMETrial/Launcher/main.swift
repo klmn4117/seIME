@@ -109,7 +109,7 @@ final class OriginalImeInputController: IMKInputController {
     }, highlight: { index in active?.candidate("CandidateHighlighted", index) })
     private var host: UnsafeMutableRawPointer?
     private var field: AXUIElement?
-    private var privateRoute = false
+    private var containerRoute = false
     private var marked = false
     private var markedLength = 0
     private var recheckMark = false
@@ -117,7 +117,7 @@ final class OriginalImeInputController: IMKInputController {
         let output: ImeOutput
         let client: IMKTextInput
         let field: AXUIElement
-        let privateRoute: Bool
+        let containerRoute: Bool
         let fence: OriginalImeInputGate.DeferredComposition
     }
     private var pendingOutput: PendingOutput?
@@ -330,7 +330,7 @@ final class OriginalImeInputController: IMKInputController {
                 switch candidate {
                 case .verified(let target, let container):
                     self.qa("field verified")
-                    if let field = self.field, !CFEqual(field, target) || self.privateRoute != container { self.reset() }
+                    if let field = self.field, !CFEqual(field, target) || self.containerRoute != container { self.reset() }
                     self.snapshot = (target, now, expectedGeneration, container)
                     self.resumePendingOutput()
                 case .unavailable:
@@ -498,7 +498,7 @@ final class OriginalImeInputController: IMKInputController {
               Int(event.keyCode) != kVK_JIS_Eisu, Int(event.keyCode) != kVK_JIS_Kana else { return false }
         if let field, !CFEqual(field, target) { reset() }
         field = target
-        privateRoute = snapshot?.container == true
+        containerRoute = snapshot?.container == true
         Self.active = self
         if host == nil { host = TrialCore.shared.create() }
         // Match Meltype's key payload, after the OriginalIME field and OS route checks.
@@ -520,10 +520,11 @@ final class OriginalImeInputController: IMKInputController {
     private func send(_ kind: String, _ additional: [String: Any], to client: IMKTextInput, target: AXUIElement) -> Bool {
         guard let admitted = safeField(client), CFEqual(target, admitted) else { return false }
         let ticket = fence.generation
-        let noLearning = privateRoute
-        guard (snapshot?.container == true) == noLearning else { return false }
-        var context: [String: Any] = ["composing": marked]
-        if noLearning { context["traits"] = ["Private"] }
+        let routedThroughContainer = containerRoute
+        guard (snapshot?.container == true) == routedThroughContainer else { return false }
+        // Field admission already rejects protected inputs. The container path
+        // does not itself indicate private input.
+        let context: [String: Any] = ["composing": marked]
         var event: [String: Any] = ["type": kind, "version": 1, "instance": instance,
                                     "imeOpen": true, "field": context]
         event.merge(additional) { a, _ in a }
@@ -533,7 +534,7 @@ final class OriginalImeInputController: IMKInputController {
         guard osRouteIsCurrent(client), refreshFence(), fence.permits(ticket: ticket, eligibleNow: true)
         else { reset(); return output.result.consumed }
         if let current = safeField(client) {
-            guard CFEqual(target, current), (snapshot?.container == true) == noLearning else {
+            guard CFEqual(target, current), (snapshot?.container == true) == routedThroughContainer else {
                 reset(); return output.result.consumed
             }
             return apply(output, to: client)
@@ -542,7 +543,7 @@ final class OriginalImeInputController: IMKInputController {
         // keystroke, until a fresh probe proves the same route. Never feed it back
         // to the host as an unhandled key after the core has consumed it.
         if marked && output.result.consumed && kind != "CommitRequested" {
-            pendingOutput = PendingOutput(output: output, client: client, field: target, privateRoute: noLearning,
+            pendingOutput = PendingOutput(output: output, client: client, field: target, containerRoute: routedThroughContainer,
                 fence: .init(ticket: ticket, now: ProcessInfo.processInfo.systemUptime))
         } else if output.result.consumed {
             reset()
@@ -567,7 +568,7 @@ final class OriginalImeInputController: IMKInputController {
         switch pending.fence.decision(now: ProcessInfo.processInfo.systemUptime,
                                      routeMatches: route, generation: fence.generation,
                                      fieldMatches: current.map {
-                                         CFEqual(pending.field, $0) && (snapshot?.container == true) == pending.privateRoute
+                                         CFEqual(pending.field, $0) && (snapshot?.container == true) == pending.containerRoute
                                      }) {
         case .wait:
             return
@@ -645,7 +646,7 @@ final class OriginalImeInputController: IMKInputController {
         if Self.active === self { Self.panel.hide(); Self.active = nil }
         TrialCore.shared.destroy(host)
         host = nil; marked = false; markedLength = 0; field = nil
-        pendingOutput = nil; recheckMark = false; privateRoute = false
+        pendingOutput = nil; recheckMark = false; containerRoute = false
     }
     deinit {
         if let inputSourceObserver { DistributedNotificationCenter.default().removeObserver(inputSourceObserver) }
