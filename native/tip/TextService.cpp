@@ -865,8 +865,37 @@ static NativeEditorEvidence FocusedNativeEditor(ITfContext* context) {
     return NativeEditorEvidence::Editable;
 }
 
+bool ScopePropertiesUnavailable(HRESULT windowsLookup, HRESULT appLookup) noexcept {
+    const auto unsupported = [](HRESULT result) {
+        return result == S_OK || result == S_FALSE || result == E_NOTIMPL || result == E_NOINTERFACE;
+    };
+    // Some TSF hosts explicitly do not implement the application property,
+    // while TSF's corresponding text property reports E_FAIL. This pair is
+    // not enough to permit input; the caller must prove a focused insertion
+    // point. An isolated E_FAIL, lock failure, or disconnected context is not
+    // evidence that the app omitted its scope.
+    return unsupported(appLookup) &&
+           (unsupported(windowsLookup) || (windowsLookup == E_FAIL && appLookup == E_NOTIMPL));
+}
+
+bool HasTsfInsertionPoint(TfEditCookie edit, ITfContext* context) {
+    Microsoft::WRL::ComPtr<ITfInsertAtSelection> insert;
+    if (!context || FAILED(context->QueryInterface(IID_PPV_ARGS(&insert))) || !insert) return false;
+    Microsoft::WRL::ComPtr<ITfRange> point;
+    // Ask how a single character would be inserted without modifying the context.
+    return insert->InsertTextAtSelection(edit, TF_IAS_QUERYONLY, L"a", 1, &point) == S_OK && point != nullptr;
+}
+
 TextService::FieldScope TextService::ReadFieldScope(TfEditCookie ec, ITfContext* context) {
+    bool hasEditableStatus = false;
+    bool isReadyForUnscopedInput = false;
     if constexpr (kOriginalImeStrict) {
+        TF_STATUS status{};
+        const HRESULT result = context->GetStatus(&status);
+        hasEditableStatus = SUCCEEDED(result);
+        isReadyForUnscopedInput = result == S_OK && (status.dwDynamicFlags & TF_SD_LOADING) == 0;
+        if (hasEditableStatus && (status.dwDynamicFlags & TF_SD_READONLY) != 0)
+            return FieldScope::Unreadable;
         // Classic EDIT controls can carry a mask independently of their TSF scope.
         Microsoft::WRL::ComPtr<ITfContextView> view;
         HWND fieldWindow = nullptr;
@@ -890,13 +919,22 @@ TextService::FieldScope TextService::ReadFieldScope(TfEditCookie ec, ITfContext*
     bool privateField = false;
     Microsoft::WRL::ComPtr<ITfProperty> windowsProperty;
     Microsoft::WRL::ComPtr<ITfReadOnlyProperty> appProperty;
-    if (FAILED(context->GetProperty(kPropInputScope, &windowsProperty))) windowsProperty.Reset();
-    if (FAILED(context->GetAppProperty(kPropInputScope, &appProperty))) appProperty.Reset();
+    const HRESULT windowsLookup = context->GetProperty(kPropInputScope, &windowsProperty);
+    const HRESULT appLookup = context->GetAppProperty(kPropInputScope, &appProperty);
+    if (FAILED(windowsLookup)) windowsProperty.Reset();
+    if (FAILED(appLookup)) appProperty.Reset();
     // 調べるとき用: どこから読めるか (変わったときだけ書く)
     const wchar_t* source = windowsProperty && appProperty ? L"Windows とアプリ" : windowsProperty ? L"Windows" : appProperty ? L"アプリ" : L"無い";
     if (scopeSource_ != source) TipLog(L"入力欄の種類を読むところ: %s", source);
     scopeSource_ = source;
-    if (!windowsProperty && !appProperty) return kOriginalImeStrict ? FieldScope::Unreadable : FieldScope::Regular;
+    if (!windowsProperty && !appProperty) {
+        if constexpr (!kOriginalImeStrict) return FieldScope::Regular;
+        if (!isReadyForUnscopedInput || !ScopePropertiesUnavailable(windowsLookup, appLookup) ||
+            ContextDisabled(context) || !ContextHasFocus(context))
+            return FieldScope::Unreadable;
+        if (FocusedNativeEditor(context) == NativeEditorEvidence::Protected) return FieldScope::Password;
+        return HasTsfInsertionPoint(ec, context) ? FieldScope::Regular : FieldScope::Unreadable;
+    }
     TF_SELECTION selection = {};
     ULONG fetched = 0;
     if (FAILED(context->GetSelection(ec, TF_DEFAULT_SELECTION, 1, &selection, &fetched)) || fetched == 0 || selection.range == nullptr)
@@ -904,8 +942,7 @@ TextService::FieldScope TextService::ReadFieldScope(TfEditCookie ec, ITfContext*
     const wchar_t* failed = nullptr;
     bool secret = false;
     bool appSaysSecret = false;
-    bool hasStandardScope = false;
-    bool propertyReadFailed = false;
+    bool appScopeNotProvided = false;
     bool appPrivate = false;
     std::wstring secretScopes;  // 調べるとき用: パスワードとみなした入力欄の種類 (数値)
     for (ITfReadOnlyProperty* property : {static_cast<ITfReadOnlyProperty*>(windowsProperty.Get()), appProperty.Get()}) {
@@ -915,10 +952,14 @@ TextService::FieldScope TextService::ReadFieldScope(TfEditCookie ec, ITfContext*
         VariantInit(&value);
         const HRESULT valueStatus = property->GetValue(ec, selection.range, &value);
         if (FAILED(valueStatus)) {
-            // The strict trial treats a failed query as unknown, not as ordinary text.
             if constexpr (kOriginalImeStrict) {
-                if (fromApp && valueStatus == E_FAIL) propertyReadFailed = true;
-                else failed = L"GetValue";
+                // TSF's app-property adapter returns E_FAIL with no payload for
+                // a text store that does not provide an input scope. Keep other
+                // failures (including lock errors and malformed values) distinct.
+                if (fromApp && valueStatus == E_FAIL && value.vt == VT_EMPTY)
+                    appScopeNotProvided = true;
+                else
+                    failed = L"GetValue";
             }
         } else if (value.vt == VT_UNKNOWN && value.punkVal != nullptr) {
             Microsoft::WRL::ComPtr<ITfInputScope> scope;
@@ -933,9 +974,7 @@ TextService::FieldScope TextService::ReadFieldScope(TfEditCookie ec, ITfContext*
                     // Standard input purposes are hints, not a conversion allowlist.
                     // Unknown/custom values cannot establish absence of protection.
                     if constexpr (kOriginalImeStrict) {
-                        if (scopes[i] >= IS_DEFAULT && scopes[i] <= IS_CHAT_WITHOUT_EMOJI)
-                            hasStandardScope = true;
-                        else
+                        if (scopes[i] < IS_DEFAULT || scopes[i] > IS_CHAT_WITHOUT_EMOJI)
                             failed = L"UnknownInputScope";
                     }
                     if (IsSecretScope(scopes[i])) {
@@ -977,9 +1016,12 @@ TextService::FieldScope TextService::ReadFieldScope(TfEditCookie ec, ITfContext*
         if (privateField || failed != nullptr) return FieldScope::Unreadable;
         const auto native = FocusedNativeEditor(context);
         if (native == NativeEditorEvidence::Protected) return FieldScope::Password;
-        // An incomplete response still needs independent native-editor evidence.
-        if (propertyReadFailed || !hasStandardScope)
-            return native == NativeEditorEvidence::Editable ? FieldScope::Regular : FieldScope::Unreadable;
+        // No app scope is not an IME veto. Require readable edit status and a
+        // valid selection before accepting this case or use native evidence.
+        if (appScopeNotProvided && !hasEditableStatus && native != NativeEditorEvidence::Editable)
+            return FieldScope::Unreadable;
+        // A successful TSF query can legitimately have no input purpose.
+        // No app or native control-class allowlist is needed for that editor.
         return FieldScope::Regular;
     }
     if (failed != nullptr) {

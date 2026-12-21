@@ -10,4 +10,7 @@ Keep the matching source and notices beside any published binary. Do not include
 
 The unchanged Windows Node.js v24.24.0 LICENSE (including bundled-library terms) and .NET 11.0.1 Windows runtime packages' license and notices are included under windows-notices. The locked E5 model, ONNX Runtime, tokenizer engine, and the installed JavaScript modules retain their respective notices. Legacy notices inherited from Meltype describe upstream combinations and may mention other platforms or packages not shipped here.
 
-For each release, the published corresponding source is the Windows release tag and its source ZIP. It includes this build recipe; run Setup-seIME.ps1 for a source build, then tools/Pack-seIMEWindows.ps1 -Package build/seIME-windows-x64 -Archive seIME-1.0.0-windows-x64.zip for the runtime-only archive. The Windows download manifest records the published runtime archive name and SHA-256.
+For each release, the published corresponding source is the Windows release tag and its source ZIP. It includes this build recipe; run Setup-seIME.ps1 for a source build, then tools/Pack-seIMEWindows.ps1 -Package build/seIME-windows-x64 -Archive seIME-1.0.1-windows-x64.zip for the runtime-only archive. The Windows download manifest records the published runtime archive name and SHA-256.
+
+
+Windows v1.0.1 (2026-12-21) rebuilds the x64 and x86 TIP implementation DLLs from this tag. It reuses the unmodified v1.0.0 Windows runtime, including the managed conversion engine, registration stubs, installers, icons, and their notices. The registration stubs are left unchanged to support in-place upgrades.

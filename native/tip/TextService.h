@@ -24,6 +24,10 @@ namespace meltype {
 
 class LangBarButton;
 
+// TSF compatibility probe: does not read or change document text.
+bool ScopePropertiesUnavailable(HRESULT windowsLookup, HRESULT appLookup) noexcept;
+bool HasTsfInsertionPoint(TfEditCookie edit, ITfContext* context);
+
 // Meltype.exe が最後に返した状態 (ImeState)。毎回まるごと置き換える。
 // known が false の間 (まだ応答が無い・つながらない) は、日本語入力として文字と入力モードのキーを受け取る
 struct ServerState {
