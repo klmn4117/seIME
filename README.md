@@ -10,8 +10,8 @@ x64版のWindowsが対象です。64ビットのWindows PowerShellを使いま�
 
 ## ZIPからインストール（おすすめ）
 
-1. [実行用ZIP（seIME-1.0.1-windows-x64.zip）をダウンロード](https://github.com/klmn4117/seIME/releases/download/v1.0.1-windows/seIME-1.0.1-windows-x64.zip)します。インストールに必要なダウンロードはこの1つだけです。
-2. [リリース本文](https://github.com/klmn4117/seIME/releases/tag/v1.0.1-windows)のSHA-256と照合してから解凍します。解凍先はインストール後も残してください。
+1. [実行用ZIP（seIME-1.0.2-windows-x64.zip）をダウンロード](https://github.com/klmn4117/seIME/releases/download/v1.0.2-windows/seIME-1.0.2-windows-x64.zip)します。インストールに必要なダウンロードはこの1つだけです。
+2. [リリース本文](https://github.com/klmn4117/seIME/releases/tag/v1.0.2-windows)のSHA-256と照合してから解凍します。解凍先はインストール後も残してください。
 3. 解凍先の `seIME-windows-x64` フォルダーを64ビットのWindows PowerShellで開き、`.\Install-seIME.ps1` を実行します。登録にはWindowsの承認が必要です。Visual C++ランタイムが未導入の場合はMicrosoftから取得します。
 4. `Start-seIME.cmd` を実行し、Windowsの入力ソース設定で seIME を選びます。
 
@@ -20,7 +20,7 @@ x64版のWindowsが対象です。64ビットのWindows PowerShellを使いま�
 ## Gitからインストール
 
 ```powershell
-git clone --single-branch --branch v1.0.1-windows https://github.com/klmn4117/seIME.git
+git clone --single-branch --branch v1.0.2-windows https://github.com/klmn4117/seIME.git
 cd seIME
 .\Install-seIMEFromRelease.ps1
 ```
@@ -37,6 +37,8 @@ cd seIME
 
 新しいフォルダーの Start-seIME.cmd を起動し、使用中のアプリを開き直します。学習履歴は引き継がれます。
 
+セットアップでは、現在のユーザーのスタートアップに seIME が登録されます。今すぐ使う場合は `Start-seIME.cmd` を実行してください。自動起動を無効にするには Windows のスタートアップ設定を使ってください。
+
 ## 基本操作
 
 - **入力と確定**：日本語モードでは、`Space` を押さなくても入力しながらライブ変換されます。`Enter` で確定します。
@@ -44,6 +46,8 @@ cd seIME
 - **候補選択をやめる**：候補選択中に `Shift+Space` を押すと、確定せずに入力へ戻り、カーソルが末尾に移動します。
 - **全角スペース**：日本語モードで未入力の時または確定後に `Shift+Space` を押すと全角スペースが入力されます。
 - **英数入力**：seIMEを選択した状態で、半角/全角キーまたはCaps Lockキーを押すと、日本語入力と英数入力が切り替わります。
+
+- **Windows Terminal**：コマンド入力欄では seIME による日本語変換を行いません。
 
 ## アンインストール
 
@@ -53,11 +57,11 @@ cd seIME
 .\register-originalime-native-trial.ps1 -Unregister
 ```
 
-登録を解除しても、端末内の学習データは削除されません。
+自動起動を設定した場合は、通常のユーザーで `shell:startup` を開き、セットアップが作成した seIME のショートカットを削除してください。登録を解除しても、端末内の学習データは削除されません。
 
 ## ソースコード
 
-v1.0.0の実行用ZIPに対応するソースとビルド手順は [v1.0.1-windows タグ](https://github.com/klmn4117/seIME/tree/v1.0.1-windows)にあります。リリースに GitHub が表示する `Source code (zip)` と `Source code (tar.gz)` は同じソースの別形式で、インストールには不要です。
+v1.0.2の実行用ZIPに対応するソースとビルド手順は [v1.0.2-windows タグ](https://github.com/klmn4117/seIME/tree/v1.0.2-windows)にあります。リリースに GitHub が表示する `Source code (zip)` と `Source code (tar.gz)` は同じソースの別形式で、インストールには不要です。
 
 ## ライセンス
 

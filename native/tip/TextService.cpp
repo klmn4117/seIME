@@ -892,6 +892,12 @@ TextService::FieldScope TextService::ReadFieldScope(TfEditCookie ec, ITfContext*
     if constexpr (kOriginalImeStrict) {
         TF_STATUS status{};
         const HRESULT result = context->GetStatus(&status);
+        // Windows Terminal's prompt uses a transitory TSF document. Keep
+        // normal app dialogs (and transitory contexts in other apps) eligible.
+        if (result == S_OK && (status.dwStaticFlags & TF_SS_TRANSITORY) != 0) {
+            static const bool windowsTerminal = _wcsicmp(ProcessName().c_str(), L"WindowsTerminal") == 0;
+            if (windowsTerminal) return FieldScope::Unreadable;
+        }
         hasEditableStatus = SUCCEEDED(result);
         isReadyForUnscopedInput = result == S_OK && (status.dwDynamicFlags & TF_SD_LOADING) == 0;
         if (hasEditableStatus && (status.dwDynamicFlags & TF_SD_READONLY) != 0)

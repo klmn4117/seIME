@@ -37,15 +37,52 @@ function Install-SeIMEVCRuntime {
     }
 }
 
+function Get-SeIMEStartupShortcut([string]$StartupFolder, [string]$PackagePath, [string]$PriorPackagePath) {
+    if (-not $StartupFolder -or -not (Test-Path -LiteralPath $StartupFolder -PathType Container)) {
+        throw 'The current user Startup folder is unavailable.'
+    }
+    $linkPath = Join-Path $StartupFolder 'seIME.lnk'
+    $target = Join-Path $PackagePath 'Meltype.exe'
+    $engineArgs = '--originalime-native --e5-monitor'
+    $description = 'seIME Japanese input engine for the current Windows user'
+    $shell = New-Object -ComObject WScript.Shell
+    if (Test-Path -LiteralPath $linkPath) {
+        $item = Get-Item -LiteralPath $linkPath -Force
+        if ($item.PSIsContainer -or ($item.Attributes -band [IO.FileAttributes]::ReparsePoint)) {
+            throw "Unexpected object at $linkPath. It was not changed."
+        }
+    }
+    $link = $shell.CreateShortcut($linkPath)
+    if (Test-Path -LiteralPath $linkPath -PathType Leaf) {
+        $previousTarget = if ($PriorPackagePath) { Join-Path $PriorPackagePath 'Meltype.exe' }
+        $knownTarget = $link.TargetPath -eq $target -or ($previousTarget -and $link.TargetPath -eq $previousTarget)
+        if (-not $knownTarget -or $link.Arguments -ne $engineArgs) {
+            throw "There is a different shortcut at $linkPath. It was not changed."
+        }
+    }
+    $link.TargetPath = $target
+    $link.Arguments = $engineArgs
+    $link.WorkingDirectory = $PackagePath
+    $link.WindowStyle = 7
+    $link.Description = $description
+    return $link
+}
+
 if ($CheckOnly) { Write-Host 'Windows seIME package layout verified. No changes made.'; return }
+$principal = [Security.Principal.WindowsPrincipal]::new([Security.Principal.WindowsIdentity]::GetCurrent())
+if ($principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) {
+    throw 'Run this installer from a normal PowerShell window. Only TSF registration is elevated.'
+}
+$prior = if ($PreviousPackage) { (Resolve-Path -LiteralPath $PreviousPackage).ProviderPath }
+$startup = Get-SeIMEStartupShortcut ([Environment]::GetFolderPath('Startup')) $package $prior
 Install-SeIMEVCRuntime
 $reg = Join-Path $package 'register-originalime-native-trial.ps1'
 $shell = Join-Path $PSHOME $(if($PSVersionTable.PSEdition -eq 'Core'){'pwsh.exe'}else{'powershell.exe'})
 $arguments = @('-NoProfile','-File',('"{0}"' -f $reg),'-Package',('"{0}"' -f $package))
 if ($PreviousPackage) {
-    $prior = (Resolve-Path -LiteralPath $PreviousPackage).ProviderPath
     $arguments += @('-PreviousPackage',('"{0}"' -f $prior))
 }
 $r = Start-Process -FilePath $shell -Verb RunAs -WindowStyle Hidden -ArgumentList $arguments -Wait -PassThru
 if ($r.ExitCode -ne 0) { throw "TSF registration failed ($($r.ExitCode)). Existing settings were not selected by this script." }
-Write-Host 'Registration complete. Launch Start-seIME.cmd as your normal user, then select seIME in the Windows input menu.'
+$startup.Save()
+Write-Host 'Registration complete. seIME starts automatically next sign-in. To use it now, launch Start-seIME.cmd, then select seIME in the Windows input menu.'
