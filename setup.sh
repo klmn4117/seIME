@@ -5,7 +5,7 @@ install=0
 case "$#:$*" in
   0:) ;;
   1:--install) install=1 ;;
-  1:--help|1:-h) printf '%s\n' 'Usage: bash setup.sh [--install]' 'Default: build and test only. --install: also copy the verified seIME.app if not already installed; select it manually in macOS.'; exit 0 ;;
+  1:--help|1:-h) printf '%s\n' 'Usage: bash setup.sh [--install]' 'Default: build and test only. --install: also install seIME.app and register launch at login; select the input source manually in macOS.'; exit 0 ;;
   *) printf '%s\n' 'Usage: bash setup.sh [--install]' >&2; exit 2 ;;
 esac
 root="$(cd "$(dirname "$0")" && pwd)"
@@ -61,6 +61,7 @@ fi
 if [[ "$install" == 0 ]]; then
   exec bash "$root/mac/OriginalIMETrial/build-release.sh"
 fi
+[[ "$EUID" != 0 ]] || { echo "Run seIME setup as the account that will use it (no sudo)." >&2; exit 1; }
 dest="$HOME/Library/Input Methods"
 installed="$dest/seIME.app"
 if [[ -e "$installed" || -L "$installed" ]]; then
@@ -84,4 +85,5 @@ codesign --verify --deep --strict "$stage/seIME.app"
 mv -n "$stage/seIME.app" "$dest/"
 [[ ! -e "$stage/seIME.app" && -d "$installed" ]] || { echo "Existing input method was not replaced." >&2; exit 1; }
 printf 'INSTALLED_APP=%s\n' "$installed"
+bash "$root/mac/OriginalIMETrial/register-login-start.sh"
 printf '%s\n' 'Select seIME in macOS Keyboard settings and grant Accessibility if needed. Existing input sources and profiles were not changed.'

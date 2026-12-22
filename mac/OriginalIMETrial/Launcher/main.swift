@@ -158,7 +158,8 @@ final class OriginalImeInputController: IMKInputController {
         Self.activatingController?.pendingActivation?.cancel()
         Self.activatingController = nil
         guard let client = (sender as? IMKTextInput) ?? self.client(),
-              let owner = client.bundleIdentifier() else { return }
+              let owner = client.bundleIdentifier(),
+              !OriginalImeInputGate.passesThroughUnconverted(bundleID: owner) else { return }
         let identity = ObjectIdentifier(client as AnyObject)
         // Start field verification during activation when LaunchServices is
         // already current. Only the stale-foreground case needs a timer.
@@ -351,11 +352,11 @@ final class OriginalImeInputController: IMKInputController {
     private func osRouteIsCurrent(_ client: IMKTextInput) -> Bool {
         // This reads only macOS routing state, never the input event or field contents.
         let identity = ObjectIdentifier(client as AnyObject)
-        guard let host = liveHost else { return false }
+        guard let host = liveHost, let front = NSWorkspace.shared.frontmostApplication,
+              !OriginalImeInputGate.passesThroughUnconverted(bundleID: front.bundleIdentifier) else { return false }
         return OriginalImeInputGate.acceptsOSRoute(selectedJapanese: selectedID() == japanID,
             secureInput: IsSecureEventInputEnabled() ? .active : .inactive,
-            sessionMatches: identity == host.identity &&
-                NSWorkspace.shared.frontmostApplication?.processIdentifier == host.pid)
+            sessionMatches: identity == host.identity && front.processIdentifier == host.pid)
     }
 
     private func safeField(_ client: IMKTextInput) -> AXUIElement? {

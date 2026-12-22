@@ -3,6 +3,11 @@ enum OriginalImeInputGate {
     enum Field: CaseIterable { case verifiedText, protected, unknown }
     enum SecureInput: CaseIterable { case inactive, active, unknown }
 
+    // Keep Apple Terminal command entry literal even when the OS routes it to the IME.
+    static func passesThroughUnconverted(bundleID: String?) -> Bool {
+        bundleID == "com.apple.Terminal"
+    }
+
     // InputMethodKit delivery is necessary but not proof that a field is ordinary.
     static func acceptsOSRoute(selectedJapanese: Bool, secureInput: SecureInput,
                                sessionMatches: Bool) -> Bool {
