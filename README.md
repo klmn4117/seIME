@@ -20,8 +20,8 @@ seIMEは、[Meltype v1.8.0](https://github.com/meltype/Meltype/releases/tag/v1.8
 
 ## リリース
 
-- [Windows版（x64）](https://github.com/klmn4117/seIME/releases/tag/v1.0.1-windows)
-- [macOS版（Appleシリコン）](https://github.com/klmn4117/seIME/releases/tag/v1.0.1-macos)
+- [Windows版（x64）](https://github.com/klmn4117/seIME/releases/tag/v1.0.2-windows)
+- [macOS版（Appleシリコン）](https://github.com/klmn4117/seIME/releases/tag/v1.0.2-macos)
 
 ## 対応OS
 
