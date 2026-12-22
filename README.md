@@ -10,7 +10,7 @@ Appleシリコン搭載のMacが対象です。ビルド対象はmacOS 14以降�
 
 ## インストール
 
-1. [macOS版のソースZIPをダウンロード](https://github.com/klmn4117/seIME/archive/refs/tags/v1.0.1-macos.zip)し、解凍します。
+1. [macOS版のソースZIPをダウンロード](https://github.com/klmn4117/seIME/archive/refs/tags/v1.0.2-macos.zip)し、解凍します。
 2. ターミナルで解凍したフォルダーに移動し、次を実行します。
 
 ```sh
@@ -22,7 +22,7 @@ bash setup.sh --install
 Gitを使う場合は、ZIPの代わりに同じバージョンを取得できます。
 
 ```sh
-git clone --depth 1 --branch v1.0.1-macos https://github.com/klmn4117/seIME.git
+git clone --depth 1 --branch v1.0.2-macos https://github.com/klmn4117/seIME.git
 cd seIME
 bash setup.sh --install
 ```
