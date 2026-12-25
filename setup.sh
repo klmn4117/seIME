@@ -5,11 +5,15 @@ install=0
 case "$#:$*" in
   0:) ;;
   1:--install) install=1 ;;
-  1:--help|1:-h) printf '%s\n' 'Usage: bash setup.sh [--install]' 'Default: build and test only. --install: also install seIME.app and register launch at login; select the input source manually in macOS.'; exit 0 ;;
-  *) printf '%s\n' 'Usage: bash setup.sh [--install]' >&2; exit 2 ;;
+  1:--repair-login-start) install=2 ;;
+  1:--help|1:-h) printf '%s\n' 'Usage: bash setup.sh [--install | --repair-login-start]' 'Default: build and test only. --install: also install seIME.app and register launch at login; select the input source manually in macOS.' '--repair-login-start: update the existing installation login job without rebuilding or replacing seIME.app.'; exit 0 ;;
+  *) printf '%s\n' 'Usage: bash setup.sh [--install | --repair-login-start]' >&2; exit 2 ;;
 esac
 root="$(cd "$(dirname "$0")" && pwd)"
 [[ "$(uname -sm)" == "Darwin arm64" ]] || { echo "Apple Silicon macOS required." >&2; exit 1; }
+if [[ "$install" == 2 ]]; then
+  exec bash "$root/mac/OriginalIMETrial/register-login-start.sh"
+fi
 if ! xcode-select -p >/dev/null 2>&1; then
   echo "Install Apple's Command Line Tools, then rerun this script." >&2
   exit 1

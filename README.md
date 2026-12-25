@@ -10,7 +10,7 @@ Appleシリコン搭載のMacが対象です。ビルド対象はmacOS 14以降�
 
 ## インストール
 
-1. [macOS版のソースZIPをダウンロード](https://github.com/klmn4117/seIME/archive/refs/tags/v1.0.2-macos.zip)し、解凍します。
+1. [macOS版のソースZIPをダウンロード](https://github.com/klmn4117/seIME/archive/refs/tags/v1.0.3-macos.zip)し、解凍します。
 2. ターミナルで解凍したフォルダーに移動し、次を実行します。
 
 ```sh
@@ -22,10 +22,20 @@ bash setup.sh --install
 Gitを使う場合は、ZIPの代わりに同じバージョンを取得できます。
 
 ```sh
-git clone --depth 1 --branch v1.0.2-macos https://github.com/klmn4117/seIME.git
+git clone --depth 1 --branch v1.0.3-macos https://github.com/klmn4117/seIME.git
 cd seIME
 bash setup.sh --install
 ```
+
+### v1.0.2からの自動起動設定の修正
+
+v1.0.2でログイン後に入力キー表示や再変換候補のウィンドウが表示されない場合は、v1.0.3のソースを取得し、そのフォルダーで次を実行してください。
+
+```sh
+bash setup.sh --repair-login-start
+```
+
+アプリ本体を置き換えずに自動起動設定のみを更新します。入力を確定してからログアウトし、再ログインすると新しい起動設定が反映されます。学習履歴は保持されます。
 
 ## 入力を切り替える
 

@@ -29,10 +29,19 @@ agents.mkdir(exist_ok=True)
 destination = agents / (label + ".plist")
 settings = {
     "Label": label,
-    "ProgramArguments": ["/usr/bin/open", "-g", "-j", str(app)],
+    "ProgramArguments": ["/usr/bin/open", "-g", str(app)],
     "RunAtLoad": True,
     "LimitLoadToSessionType": "Aqua",
 }
+# -j hides the app itself, including its nonactivating candidate panel.
+# Recognize exactly the prior installer-owned settings, not custom jobs.
+legacy_settings = dict(settings, ProgramArguments=["/usr/bin/open", "-g", "-j", str(app)])
+def same_file(first, second):
+    # Reading a file may update its access time. Compare identity and changes,
+    # excluding access time, when checking that a legacy job is unchanged.
+    attrs = ("st_dev", "st_ino", "st_mode", "st_uid", "st_size", "st_mtime_ns", "st_ctime_ns")
+    return all(getattr(first, attr) == getattr(second, attr) for attr in attrs)
+
 try:
     existing_stat = destination.lstat()
 except FileNotFoundError:
@@ -40,17 +49,34 @@ except FileNotFoundError:
 if existing_stat is not None:
     if not stat.S_ISREG(existing_stat.st_mode) or existing_stat.st_uid != os.getuid():
         raise SystemExit("Refusing to overwrite an unexpected seIME LaunchAgent.")
-    with destination.open("rb") as current:
+    # Refuse symlinks even if the entry changes after the lstat check.
+    with os.fdopen(os.open(destination, os.O_RDONLY | os.O_NOFOLLOW), "rb") as current:
+        opened_stat = os.fstat(current.fileno())
+        if not same_file(opened_stat, existing_stat):
+            raise SystemExit("The seIME LaunchAgent changed. Inspect it before installing.")
         current_settings = plistlib.load(current)
-    if current_settings != settings:
+    if current_settings == settings:
+        print("seIME is already registered to open at the next graphical login.")
+        raise SystemExit(0)
+    if current_settings != legacy_settings:
         raise SystemExit("A different seIME LaunchAgent already exists. Inspect it before installing.")
-    print("seIME is already registered to open at the next graphical login.")
-    raise SystemExit(0)
 
-# Publish atomically without overwriting a file created by another setup.
-with tempfile.NamedTemporaryFile(dir=agents, prefix=".seIME-login-") as temp:
-    plistlib.dump(settings, temp)
-    temp.flush()
-    os.link(temp.name, destination)
+# Create the replacement in the same directory; never expose a partial plist.
+with tempfile.NamedTemporaryFile(dir=agents, prefix=".seIME-login-", delete=False) as temp:
+    temporary = Path(temp.name)
+    try:
+        plistlib.dump(settings, temp)
+        temp.flush()
+        os.fsync(temp.fileno())
+        if existing_stat is None:
+            # New installs must not overwrite a file created by another setup.
+            os.link(temporary, destination)
+        else:
+            # Only migrate the unchanged, recognized legacy job.
+            if not same_file(destination.lstat(), existing_stat):
+                raise SystemExit("The seIME LaunchAgent changed. Inspect it before installing.")
+            os.replace(temporary, destination)
+    finally:
+        temporary.unlink(missing_ok=True)
 print("seIME is registered to open at the next graphical login.")
 SEIME_PLIST
