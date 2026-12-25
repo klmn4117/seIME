@@ -10,8 +10,8 @@ x64版のWindowsが対象です。64ビットのWindows PowerShellを使いま�
 
 ## ZIPからインストール（おすすめ）
 
-1. [実行用ZIP（seIME-1.0.2-windows-x64.zip）をダウンロード](https://github.com/klmn4117/seIME/releases/download/v1.0.2-windows/seIME-1.0.2-windows-x64.zip)します。インストールに必要なダウンロードはこの1つだけです。
-2. [リリース本文](https://github.com/klmn4117/seIME/releases/tag/v1.0.2-windows)のSHA-256と照合してから解凍します。解凍先はインストール後も残してください。
+1. [実行用ZIP（seIME-1.0.3-windows-x64.zip）をダウンロード](https://github.com/klmn4117/seIME/releases/download/v1.0.3-windows/seIME-1.0.3-windows-x64.zip)します。インストールに必要なダウンロードはこの1つだけです。
+2. [リリース本文](https://github.com/klmn4117/seIME/releases/tag/v1.0.3-windows)のSHA-256と照合してから解凍します。解凍先はインストール後も残してください。
 3. 解凍先の `seIME-windows-x64` フォルダーを64ビットのWindows PowerShellで開き、`.\Install-seIME.ps1` を実行します。登録にはWindowsの承認が必要です。Visual C++ランタイムが未導入の場合はMicrosoftから取得します。
 4. `Start-seIME.cmd` を実行し、Windowsの入力ソース設定で seIME を選びます。
 
@@ -20,7 +20,7 @@ x64版のWindowsが対象です。64ビットのWindows PowerShellを使いま�
 ## Gitからインストール
 
 ```powershell
-git clone --single-branch --branch v1.0.2-windows https://github.com/klmn4117/seIME.git
+git clone --single-branch --branch v1.0.3-windows https://github.com/klmn4117/seIME.git
 cd seIME
 .\Install-seIMEFromRelease.ps1
 ```
@@ -61,7 +61,7 @@ cd seIME
 
 ## ソースコード
 
-v1.0.2の実行用ZIPに対応するソースとビルド手順は [v1.0.2-windows タグ](https://github.com/klmn4117/seIME/tree/v1.0.2-windows)にあります。リリースに GitHub が表示する `Source code (zip)` と `Source code (tar.gz)` は同じソースの別形式で、インストールには不要です。
+v1.0.3の実行用ZIPに対応するソースとビルド手順は [v1.0.3-windows タグ](https://github.com/klmn4117/seIME/tree/v1.0.3-windows)にあります。リリースに GitHub が表示する `Source code (zip)` と `Source code (tar.gz)` は同じソースの別形式で、インストールには不要です。
 
 ## ライセンス
 

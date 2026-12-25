@@ -63,7 +63,9 @@ function Get-SeIMEStartupShortcut([string]$StartupFolder, [string]$PackagePath, 
     $link.TargetPath = $target
     $link.Arguments = $engineArgs
     $link.WorkingDirectory = $PackagePath
-    $link.WindowStyle = 7
+    # The native companion starts its IPC server from the Form.Shown event.
+    # Launch normally, just as Start-seIME.cmd does, rather than minimized.
+    $link.WindowStyle = 1
     $link.Description = $description
     return $link
 }
